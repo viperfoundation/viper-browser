@@ -1,4 +1,8 @@
+<p align="center"><img src="Design/icon-256.png" width="128" height="128" alt="Viper Browser icon"></p>
+
 # Viper Browser
+
+**[Download on the App Store](https://apps.apple.com/app/id6846128379)**
 
 An iPhone browser for **TON Sites**: websites whose names end in `.ton`, found through TON DNS
 and loaded peer to peer over The Open Network instead of from a web host.
