@@ -1,4 +1,4 @@
-<p align="center"><img src="Design/icon-256.png" width="128" height="128" alt="Viper Browser icon"></p>
+<img src="Design/icon-256.png" width="128" height="128" alt="Viper Browser icon">
 
 # Viper Browser
 
