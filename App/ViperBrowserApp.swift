@@ -3,7 +3,24 @@ import WebKit
 
 @main
 struct ViperBrowserApp: App {
-    var body: some Scene { WindowGroup { BrowserView() } }
+    @State private var b = Browser()
+
+    var body: some Scene {
+        WindowGroup { BrowserView(b: b) }
+            .commands {
+                // One window: every tab lives in this one Browser (the Mac app has no "New Window").
+                CommandGroup(replacing: .newItem) {
+                    Button("New Tab") { b.newTab(); b.focusAddress = true }.keyboardShortcut("t")
+                    Button("Open Location…") { b.focusAddress = true }.keyboardShortcut("l")
+                }
+                CommandGroup(replacing: .saveItem) {
+                    Button("Close Tab") { if let t = b.selected { b.close(t) } }.keyboardShortcut("w")
+                }
+                CommandGroup(before: .toolbar) {
+                    Button("Reload Page") { b.selected?.reload() }.keyboardShortcut("r")
+                }
+            }
+    }
 }
 
 struct WebView: UIViewRepresentable {
@@ -13,7 +30,7 @@ struct WebView: UIViewRepresentable {
 }
 
 struct BrowserView: View {
-    @State private var b = Browser()
+    let b: Browser
     @State private var field = ""
     @State private var showTabs = false
     @State private var showLibrary = false
@@ -36,11 +53,17 @@ struct BrowserView: View {
         .onChange(of: b.selected?.url) { syncField() }
         .onChange(of: b.selectedID) { syncField() }
         .onChange(of: editing) { syncField() }
+        .onChange(of: b.focusAddress) { if b.focusAddress { editing = true; b.focusAddress = false } }
+        #if targetEnvironment(macCatalyst)
+        .onAppear {
+            for case let s as UIWindowScene in UIApplication.shared.connectedScenes { s.sizeRestrictions?.minimumSize = CGSize(width: 720, height: 520) }
+        }
+        #endif
         .fullScreenCover(isPresented: $showTabs) { TabSwitcher(b: b) }
-        .sheet(isPresented: $showLibrary) { LibraryView(b: b) }
-        .sheet(isPresented: $showAbout) { AboutView() }
+        .sheet(isPresented: $showLibrary) { LibraryView(b: b).macSheet() }
+        .sheet(isPresented: $showAbout) { AboutView().macSheet() }
         .confirmationDialog("Open outside TON?", isPresented: Binding(get: { b.clearnet != nil }, set: { if !$0 { b.clearnet = nil } }), titleVisibility: .visible) {
-            Button("Open in Safari") { if let u = b.clearnet { UIApplication.shared.open(u) } }
+            Button(TonURL.onMac ? "Open in Browser" : "Open in Safari") { if let u = b.clearnet { UIApplication.shared.open(u) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(b.clearnet?.absoluteString ?? "")
@@ -50,7 +73,8 @@ struct BrowserView: View {
     #if DEBUG
     private var shooting: Bool { UserDefaults.standard.string(forKey: "vbScreen") != nil }
 
-    // Drives the UI for App Store screenshots: -vbScreen "open:a.ton;wait:30;tabs" (steps: open:<names>, wait:<s>, tabs, about, library, type:<text>).
+    // Drives the UI for App Store screenshots: -vbScreen "open:a.ton;wait:30;tabs" (steps: open:<names>, wait:<s>, tabs, about, library, type:<text>,
+    // typeslow:<text>, go, mark:<name>, load:<name>, newtab, bookmark, close, size:<w>x<h> on Mac).
     private func screenshotHook() async {
         guard let script = UserDefaults.standard.string(forKey: "vbScreen") else { return }
         try? await Task.sleep(for: .seconds(1))
@@ -60,6 +84,22 @@ struct BrowserView: View {
             if step == "library" { showLibrary = true }
             if step.hasPrefix("type:") { editing = true; field = String(step.dropFirst(5)) }
             if step.hasPrefix("open:") { for n in step.dropFirst(5).split(separator: ",") { b.newTab(TonURL.from(String(n))) } }
+            if step.hasPrefix("typeslow:") { editing = true; field = ""; for c in step.dropFirst(9) { field.append(c); try? await Task.sleep(for: .milliseconds(140)) } }
+            if step.hasPrefix("mark:") { print("VBMARK", step.dropFirst(5)); fflush(stdout) } // a capture script waits for this line
+            if step == "go" { b.open(field); editing = false }
+            if step.hasPrefix("load:") { b.open(String(step.dropFirst(5))) }
+            if step == "newtab" { b.newTab() }
+            if step == "bookmark", let t = b.selected, !b.isBookmarked(t.url) { b.toggleBookmark(t) }
+            if step == "close" { showAbout = false; showLibrary = false; showTabs = false; editing = false }
+            #if targetEnvironment(macCatalyst)
+            // size:1440x900 pins the window size (points) for Mac screenshots and previews.
+            if step.hasPrefix("size:") {
+                let wh = step.dropFirst(5).split(separator: "x").compactMap { Double($0) }
+                for case let s as UIWindowScene in UIApplication.shared.connectedScenes {
+                    s.sizeRestrictions?.minimumSize = CGSize(width: wh[0], height: wh[1]); s.sizeRestrictions?.maximumSize = CGSize(width: wh[0], height: wh[1])
+                }
+            }
+            #endif
             if step.hasPrefix("wait:"), let t = Double(step.dropFirst(5)) { try? await Task.sleep(for: .seconds(t)) }
         }
     }
@@ -161,6 +201,17 @@ struct BrowserView: View {
     }
 }
 
+extension View {
+    // Mac sheets default to a small form; give lists room to read.
+    func macSheet() -> some View {
+        #if targetEnvironment(macCatalyst)
+        frame(minWidth: 600, minHeight: 720)
+        #else
+        self
+        #endif
+    }
+}
+
 struct TabCount: View {
     let n: Int
     var body: some View {
@@ -218,7 +269,7 @@ struct TabSwitcher: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                LazyVGrid(columns: TonURL.onMac ? [GridItem(.adaptive(minimum: 320), spacing: 20)] : [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
                     ForEach(b.tabs) { tab in
                         TabCard(tab: tab, selected: tab.id == b.selectedID) { b.close(tab) }
                             .onTapGesture { b.select(tab); dismiss() }
@@ -267,7 +318,7 @@ struct TabCard: View {
                 }
                 .clipped()
         }
-        .aspectRatio(0.66, contentMode: .fit)
+        .aspectRatio(TonURL.onMac ? 1.45 : 0.66, contentMode: .fit)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? Color.accentColor : .clear, lineWidth: 3))

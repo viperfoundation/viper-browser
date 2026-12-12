@@ -2,6 +2,11 @@ import Foundation
 
 enum TonURL {
     static let start = URL(string: "http://vipermessenger.ton/")!
+    #if targetEnvironment(macCatalyst)
+    static let onMac = true
+    #else
+    static let onMac = false
+    #endif
 
     static func isTonHost(_ host: String) -> Bool {
         let h = host.lowercased()

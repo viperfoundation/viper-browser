@@ -24,6 +24,7 @@ final class Browser {
     var status = "Connecting to TON…"
     var proxyReady = false
     var clearnet: URL?
+    var focusAddress = false
 
     private static let store: WKWebsiteDataStore = {
         let s = WKWebsiteDataStore.nonPersistent()
@@ -150,9 +151,11 @@ final class Tab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         web.allowsLinkPreview = true
+        #if !targetEnvironment(macCatalyst) // pull to refresh is iPhone-only; the Mac has ⌘R
         let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
         web.scrollView.refreshControl = refresh
+        #endif
         kvo = [
             web.observe(\.estimatedProgress) { [weak self] w, _ in self?.progress = w.estimatedProgress },
             web.observe(\.isLoading) { [weak self] w, _ in self?.loading = w.isLoading },
