@@ -15,7 +15,7 @@ struct TonURLTests {
         #expect(TonURL.display(URL(string: "http://a.ton/s?q=1#top")!) == "a.ton/s?q=1#top")
     }
 
-    @Test(arguments: ["name.ton", "tonsite://name.ton", "http://name.ton", "https://name.ton", "  name.ton ", "name", "TONSITE://name.ton/"])
+    @Test(arguments: ["name.ton", "tonsite://name.ton", "http://name.ton", "https://name.ton", "  name.ton ", "TONSITE://name.ton/"])
     func everyInputFormLoadsTheSamePage(input: String) {
         let u = TonURL.from(input)
         #expect(u.map(TonURL.isTon) == true)
@@ -46,5 +46,17 @@ struct TonURLTests {
         #expect(TonURL.from("") == nil)
         #expect(TonURL.from("two words") == nil)
         #expect(TonURL.display(URL(string: "https://apple.com/x")!) == "https://apple.com/x")
+    }
+
+    @Test(arguments: ["ton wallet", "telegram", "  c++ & rust  "])
+    func wordsAreASearchNotASite(input: String) {
+        #expect(TonURL.from(input) == nil)
+        let u = TonURL.search(input)!
+        #expect(u.host == "dogedogego.ton" && u.path == "/index.html")
+        #expect(URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == input.trimmingCharacters(in: .whitespaces))
+    }
+
+    @Test func emptyInputIsNothing() {
+        #expect(TonURL.search("   ") == nil)
     }
 }

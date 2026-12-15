@@ -1,7 +1,16 @@
 import Foundation
 
 enum TonURL {
-    static let start = URL(string: "http://vipermessenger.ton/")!
+    // dogedogego.ton, the TON Sites search engine, is the home page and the default search.
+    static let start = URL(string: "http://dogedogego.ton/")!
+
+    // Words, not an address, become a dogedogego search: its static page reads ?q= and runs the same query as typing it and pressing Fetch.
+    static func search(_ input: String) -> URL? {
+        let q = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return nil }
+        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))  // "+" and "&" must be escaped for URLSearchParams
+        return URL(string: "http://dogedogego.ton/index.html?q=" + q.addingPercentEncoding(withAllowedCharacters: safe)!)
+    }
     #if targetEnvironment(macCatalyst)
     static let onMac = true
     #else
@@ -21,6 +30,7 @@ enum TonURL {
     static func from(_ input: String) -> URL? {
         var s = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty || s.contains(where: \.isWhitespace) { return nil }
+        if !s.contains(".") && !s.contains("/") { return nil } // one bare word is a search, not name.ton
         if let r = s.range(of: "://") {
             let scheme = s[..<r.lowerBound].lowercased()
             let rest = String(s[r.upperBound...])
