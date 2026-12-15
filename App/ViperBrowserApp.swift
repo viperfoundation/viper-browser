@@ -5,6 +5,17 @@ import WebKit
 struct ViperBrowserApp: App {
     @State private var b = Browser()
 
+    #if targetEnvironment(macCatalyst)
+    // A single-window app (App Review 4): closing the window quits, so the app never runs with no window to reopen.
+    // Browser.save() already runs on every change; synchronize flushes the last write before exit.
+    init() {
+        NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { _ in
+            UserDefaults.standard.synchronize()
+            exit(0)
+        }
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup { BrowserView(b: b) }
             .commands {

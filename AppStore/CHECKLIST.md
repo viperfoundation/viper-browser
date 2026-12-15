@@ -101,7 +101,7 @@ Route: Mac Catalyst on the same target (`SUPPORTS_MACCATALYST`, `DERIVE_MACCATAL
 
 - Entitlements (Mac only, `App/ViperBrowser-mac.entitlements`): App Sandbox, network client, network server (the proxy listens on 127.0.0.1:18780). Hardened runtime on. Website data stays non-persistent.
 - Go: `build-proxy.sh` also builds `lib/macosx/libvbproxy.a` (GOOS=darwin + tag `ios`, target `<arch>-apple-ios17.0-macabi`, arm64 + x86_64 via lipo). The Mac slice is linked with `runtime.godebugDefault=asyncpreemptoff=1`: without it the app aborted ~0.3 s after launch ("fatal error: non-Go code disabled sigaltstack", Go's SIGURG preemption signal on a thread without a signal stack). The script fails if the archive lacks that default.
-- Menu: New Tab (Cmd-T), Open Location (Cmd-L), Close Tab (Cmd-W), Reload Page (Cmd-R); no New Window. Mac only: no pull-to-refresh, wider sheets, adaptive tab grid, "Open in Browser" and "Mac" wording.
+- Menu: New Tab (Cmd-T), Open Location (Cmd-L), Close Tab (Cmd-W), Reload Page (Cmd-R); no New Window. Closing the window quits the app (single-window app; App Review guideline 4, 2026-12-15: there was no way to reopen a closed window). Minimise keeps it running. Mac only: no pull-to-refresh, wider sheets, adaptive tab grid, "Open in Browser" and "Mac" wording.
 - Note: the iPhone simulator shares the Mac's localhost, so the simulator app and a Mac copy of the app cannot run their proxies at the same time.
 
 Local run (Debug, ad-hoc signed):
