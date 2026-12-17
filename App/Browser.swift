@@ -13,6 +13,7 @@ struct Site: Codable, Hashable, Identifiable {
 final class Browser {
     static let port: UInt16 = 18780
     static let favourites = [
+        Site(url: TonURL.start, title: "dogedogego: TON Sites search"),
         Site(url: URL(string: "http://vipermessenger.ton/")!, title: "Viper Messenger"),
         Site(url: URL(string: "http://utils.ton/")!, title: "TonUtils"),
     ]
@@ -24,6 +25,7 @@ final class Browser {
     var status = "Connecting to TON…"
     var proxyReady = false
     var clearnet: URL?
+    var focusAddress = false
 
     private static let store: WKWebsiteDataStore = {
         let s = WKWebsiteDataStore.nonPersistent()
@@ -76,7 +78,7 @@ final class Browser {
 
     @discardableResult
     func newTab(_ url: URL? = nil, select: Bool = true, configuration: WKWebViewConfiguration? = nil) -> Tab {
-        let t = Tab(browser: self, url: url, configuration: configuration)
+        let t = Tab(browser: self, url: url ?? (configuration == nil ? TonURL.start : nil), configuration: configuration) // a page's popup gets its own URL
         let at = (tabs.firstIndex { $0.id == selectedID }).map { $0 + 1 } ?? tabs.count
         tabs.insert(t, at: at)
         if select { self.select(t) } else { save() }
@@ -86,12 +88,12 @@ final class Browser {
     func close(_ tab: Tab) {
         guard let i = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         tabs.remove(at: i)
-        if tabs.isEmpty { tabs = [Tab(browser: self, url: nil)] }
+        if tabs.isEmpty { tabs = [Tab(browser: self, url: TonURL.start)] }
         if selectedID == tab.id { select(tabs[min(i, tabs.count - 1)]) } else { save() }
     }
 
     func open(_ input: String, in tab: Tab? = nil) {
-        guard let url = TonURL.from(input) else { return }
+        guard let url = TonURL.from(input) ?? TonURL.search(input) else { return }
         guard TonURL.isTon(url) else { clearnet = url; return }
         (tab ?? selected ?? newTab()).load(url)
     }
@@ -150,9 +152,11 @@ final class Tab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
         web.allowsLinkPreview = true
+        #if !targetEnvironment(macCatalyst) // pull to refresh is iPhone-only; the Mac has ⌘R
         let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] _ in self?.reload() }, for: .valueChanged)
         web.scrollView.refreshControl = refresh
+        #endif
         kvo = [
             web.observe(\.estimatedProgress) { [weak self] w, _ in self?.progress = w.estimatedProgress },
             web.observe(\.isLoading) { [weak self] w, _ in self?.loading = w.isLoading },

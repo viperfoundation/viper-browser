@@ -94,3 +94,36 @@ Live check of the GPL-free proxy on the Mac: `cd tonproxy && VB_LIVE=1 go test -
 screenshots/6.9/ (1320x2868, iPhone 17 Pro Max simulator, dark mode, 9:41 status bar) and screenshots/6.5/ (1284x2778, scaled from the same captures and cropped 6 px top/bottom):
 01 vipermessenger.ton, 02 vipermessenger.ton/blog, 03 typing a name over the start page (favourites, recent), 04 tab grid, 05 About with the app icon. screenshots/home-icon.png (home screen with the icon) is for checking only, not for App Store Connect.
 Retake: Debug build, `xcrun simctl launch <sim> com.viper.experiments.viperbrowser -vbScreen "wait:45;open:vipermessenger.ton/blog/;wait:50;tabs"` (steps: open:, wait:, tabs, about, library, type:). The hook hides the TEST badge; it does not exist in Release.
+
+## macOS (Mac Catalyst, universal purchase) - 2026-12-12
+
+Route: Mac Catalyst on the same target (`SUPPORTS_MACCATALYST`, `DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO`, so the bundle id stays com.viper.browser), Mac idiom (`TARGETED_DEVICE_FAMILY[sdk=macosx*] = 2,6`). Catalyst 17.0 = macOS 14.0 (`LSMinimumSystemVersion` 14.0), which WKWebsiteDataStore.proxyConfigurations needs. A native macOS destination would have meant rewriting every UIKit piece (UIViewRepresentable, UIRefreshControl, context menus, share sheet, fullScreenCover); Catalyst compiles them as they are.
+
+- Entitlements (Mac only, `App/ViperBrowser-mac.entitlements`): App Sandbox, network client, network server (the proxy listens on 127.0.0.1:18780). Hardened runtime on. Website data stays non-persistent.
+- Go: `build-proxy.sh` also builds `lib/macosx/libvbproxy.a` (GOOS=darwin + tag `ios`, target `<arch>-apple-ios17.0-macabi`, arm64 + x86_64 via lipo). The Mac slice is linked with `runtime.godebugDefault=asyncpreemptoff=1`: without it the app aborted ~0.3 s after launch ("fatal error: non-Go code disabled sigaltstack", Go's SIGURG preemption signal on a thread without a signal stack). The script fails if the archive lacks that default.
+- Menu: New Tab (Cmd-T), Open Location (Cmd-L), Close Tab (Cmd-W), Reload Page (Cmd-R); no New Window. Closing the window quits the app (single-window app; App Review guideline 4, 2026-12-15: there was no way to reopen a closed window). Minimise keeps it running. Mac only: no pull-to-refresh, wider sheets, adaptive tab grid, "Open in Browser" and "Mac" wording.
+- Note: the iPhone simulator shares the Mac's localhost, so the simulator app and a Mac copy of the app cannot run their proxies at the same time.
+
+Local run (Debug, ad-hoc signed):
+```bash
+xcodebuild build -project ViperBrowser.xcodeproj -scheme ViperBrowser -configuration Debug \
+  -destination 'platform=macOS,variant=Mac Catalyst,arch=arm64' -derivedDataPath build/dd-mac \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER=
+open -n build/dd-mac/Build/Products/Debug-maccatalyst/ViperBrowser.app --args -vbScreen "size:1440x900"
+```
+
+Archive + upload (same rules as iOS: ASC key flags on archive only, never on export):
+```bash
+nice -n 10 xcodebuild archive -project ViperBrowser.xcodeproj -scheme ViperBrowser -configuration Release \
+  -destination 'generic/platform=macOS,variant=Mac Catalyst' -archivePath /tmp/ViperBrowser-mac-3.xcarchive \
+  -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_33N274DB3K.p8 \
+  -authenticationKeyID 33N274DB3K -authenticationKeyIssuerID 0697738c-3705-4a4c-a1d5-97daa7afc055
+xcodebuild -exportArchive -archivePath /tmp/ViperBrowser-mac-3.xcarchive \
+  -exportOptionsPlist AppStore/ExportOptions.plist -exportPath /tmp/ViperBrowser-mac-3-export -allowProvisioningUpdates
+```
+The iOS ExportOptions.plist (app-store-connect, upload) works for the Mac archive unchanged.
+
+Done 2026-12-12: build 1.0 (3) for macOS uploaded, VALID, encryption NO, attached to the macOS version 1.0; group "01" has access to all builds, so build 3 is IN_BETA_TESTING without an explicit add (the API refuses adding builds to such a group).
+Media: screenshots/mac/ (2880x1800, window only, Debug build with `-vbScreen`; 01 vipermessenger.ton, 02 blog, 03 start page, 04 tabs, 05 About) and a 25 s 1920x1080 30 fps H.264 preview with a silent stereo AAC track (ScreenCaptureKit window recording, cut with ffmpeg, padded from 16:10). Uploaded as APP_DESKTOP + DESKTOP to en-US and ru, all COMPLETE.
+iPhone preview: not uploaded. iOS 1.0 is READY_FOR_SALE and ASC refuses new media there (409 INVALID_STATE); it needs the next iOS version.
+Owner: macOS version text (description, keywords, URLs are empty for en-US and ru), then Submit when ready.

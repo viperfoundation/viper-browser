@@ -12,11 +12,12 @@
 ./build-proxy.sh
 ```
 
-This builds `tonproxy` as a static C archive for the device and the arm64 simulator:
+This builds `tonproxy` as a static C archive for the device, the arm64 simulator and Mac Catalyst:
 
 ```
 lib/iphoneos/libvbproxy.a
 lib/iphonesimulator/libvbproxy.a
+lib/macosx/libvbproxy.a          # Mac Catalyst, arm64 + x86_64
 ```
 
 `lib/` is git-ignored. Run the script again whenever you change Go code. Xcode links
