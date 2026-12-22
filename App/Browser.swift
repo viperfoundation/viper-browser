@@ -24,31 +24,52 @@ final class Browser {
     var status = "Connecting to TON…"
     var proxyReady = false
     var clearnet: URL?
+    /// Viper Proxy was on when the Go proxy started (the toggle applies on the next launch).
+    let viaViperProxy: Bool
 
-    private static let store: WKWebsiteDataStore = {
+    // Each tab gets its own in-memory store: cookies, storage and cache never cross tabs.
+    // A popup keeps its opener's store, because WebKit hands us the opener's configuration.
+    static func store() -> WKWebsiteDataStore {
         let s = WKWebsiteDataStore.nonPersistent()
         s.proxyConfigurations = [ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Browser.port)!))]
         return s
-    }()
+    }
 
     static func configuration() -> WKWebViewConfiguration {
         let c = WKWebViewConfiguration()
-        c.websiteDataStore = store
+        c.websiteDataStore = store()
         c.allowsInlineMediaPlayback = true
+        c.userContentController.addUserScript(noWebRTC)
         return c
     }
 
+    // WebRTC sends UDP (STUN/TURN) straight from the phone, around the TON proxy, and would show a site the real IP.
+    // iOS has no public switch for it, so remove the API in every frame before any page script runs.
+    static let noWebRTC = WKUserScript(source: """
+        for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) delete window[k];
+        if (window.MediaDevices) delete MediaDevices.prototype.getUserMedia;
+        delete Navigator.prototype.getUserMedia; delete Navigator.prototype.webkitGetUserMedia;
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+
     init() {
-        let d = UserDefaults.standard
-        bookmarks = Self.decode(d.data(forKey: "bookmarks")) ?? []
-        history = Self.decode(d.data(forKey: "history")) ?? []
-        let saved = d.stringArray(forKey: "tabs") ?? [TonURL.start.absoluteString]
-        tabs = saved.map { Tab(browser: self, url: URL(string: $0)) }
+        let tunnel = Self.tunnelConfig(.standard)
+        viaViperProxy = tunnel != nil
+        let st = Self.load()
+        bookmarks = st.bookmarks
+        history = st.history
+        tabs = st.tabs.map { Tab(browser: self, url: URL(string: $0)) }
         if tabs.isEmpty { tabs = [Tab(browser: self, url: TonURL.start)] }
-        let i = min(max(d.integer(forKey: "selectedTab"), 0), tabs.count - 1)
+        let i = min(max(st.selectedTab, 0), tabs.count - 1)
         selectedID = tabs[i].id
-        VBStart(Browser.port)
+        if let tunnel { VBStartTunnel(Browser.port, tunnel) } else { VBStart(Browser.port) }
         pollProxy()
+    }
+
+    /// The Viper Proxy config to start with, or nil for a direct connection. With the toggle on and no usable
+    /// config it returns "{}", which the Go side reports as an error: it never falls back to direct silently.
+    static func tunnelConfig(_ d: UserDefaults) -> String? {
+        guard d.bool(forKey: "viperProxy") else { return nil }
+        return d.string(forKey: "viperProxyConfig").flatMap { $0.isEmpty ? nil : $0 } ?? "{}"
     }
 
     var selected: Tab? { tabs.first { $0.id == selectedID } ?? tabs.first }
@@ -59,10 +80,10 @@ final class Browser {
         free(p)
         if s == "ready" {
             proxyReady = true
-            status = "Connected to TON"
+            status = viaViperProxy ? "Connected to TON via Viper Proxy" : "Connected to TON"
             selected?.loadPending()
         } else {
-            status = s.hasPrefix("error") ? "TON " + s : "Connecting to TON…"
+            status = s.hasPrefix("error") ? "TON " + s : viaViperProxy ? "Connecting to TON via Viper Proxy…" : "Connecting to TON…"
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.pollProxy() }
         }
     }
@@ -114,15 +135,48 @@ final class Browser {
 
     func clearHistory() { history.removeAll(); save() }
 
-    func save() {
-        let d = UserDefaults.standard
-        d.set(tabs.map { $0.url?.absoluteString ?? "" }, forKey: "tabs")
-        d.set(tabs.firstIndex { $0.id == selectedID } ?? 0, forKey: "selectedTab")
-        d.set(try? JSONEncoder().encode(bookmarks), forKey: "bookmarks")
-        d.set(try? JSONEncoder().encode(history), forKey: "history")
+    // Tabs, bookmarks and history live in one file with complete data protection:
+    // iOS keeps it encrypted with the passcode-derived key while the iPhone is locked.
+    struct Saved: Codable {
+        var tabs = [TonURL.start.absoluteString]
+        var selectedTab = 0
+        var bookmarks: [Site] = []
+        var history: [Site] = []
     }
 
-    private static func decode(_ data: Data?) -> [Site]? { data.flatMap { try? JSONDecoder().decode([Site].self, from: $0) } }
+    static var file: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("browser.json")
+    }
+
+    func save() {
+        let st = Saved(tabs: tabs.map { $0.url?.absoluteString ?? "" }, selectedTab: tabs.firstIndex { $0.id == selectedID } ?? 0, bookmarks: bookmarks, history: history)
+        Self.write(st)
+    }
+
+    static func write(_ st: Saved) {
+        guard let data = try? JSONEncoder().encode(st) else { return }
+        try? data.write(to: file, options: [.atomic, .completeFileProtection])
+    }
+
+    static func load() -> Saved {
+        if let data = try? Data(contentsOf: file), let st = try? JSONDecoder().decode(Saved.self, from: data) { return st }
+        // One-time move from the old plain UserDefaults keys, which are then removed.
+        let d = UserDefaults.standard
+        let dec: (String) -> [Site]? = { k in d.data(forKey: k).flatMap { try? JSONDecoder().decode([Site].self, from: $0) } }
+        var st = Saved()
+        if let t = d.stringArray(forKey: "tabs") { st.tabs = t }
+        st.selectedTab = d.integer(forKey: "selectedTab")
+        st.bookmarks = dec("bookmarks") ?? []
+        st.history = dec("history") ?? []
+        write(st)
+        for k in ["tabs", "selectedTab", "bookmarks", "history"] { d.removeObject(forKey: k) }
+        return st
+    }
+
+    /// Off = no page scripts on any site; takes effect on the next load.
+    static var javaScript: Bool { UserDefaults.standard.object(forKey: "javaScript") as? Bool ?? true }
 }
 
 @Observable
@@ -189,16 +243,17 @@ final class Tab: NSObject, Identifiable, WKNavigationDelegate, WKUIDelegate {
         web.takeSnapshot(with: nil) { [weak self] img, _ in if let img { self?.snapshot = img } }
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let url = action.request.url else { return .cancel }
-        if TonURL.isTon(url) || url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" { return .allow }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        preferences.allowsContentJavaScript = Browser.javaScript
+        guard let url = action.request.url else { return (.cancel, preferences) }
+        if TonURL.isTon(url) || url.scheme == "about" || url.scheme == "blob" || url.scheme == "data" { return (.allow, preferences) }
         if url.scheme?.lowercased() == "tonsite", let u = TonURL.from(url.absoluteString) {
             load(u)
-            return .cancel
+            return (.cancel, preferences)
         }
         // Clearnet never loads inside the web view; main-frame links go to a Safari confirm.
         if action.targetFrame?.isMainFrame ?? true { browser?.clearnet = url }
-        return .cancel
+        return (.cancel, preferences)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {

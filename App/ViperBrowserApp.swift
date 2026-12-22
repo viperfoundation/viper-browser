@@ -72,7 +72,8 @@ struct BrowserView: View {
     private var addressBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: b.proxyReady ? "globe" : "antenna.radiowaves.left.and.right").foregroundStyle(.secondary).font(.footnote)
+                Image(systemName: !b.proxyReady ? "antenna.radiowaves.left.and.right" : b.viaViperProxy ? "point.3.connected.trianglepath.dotted" : "globe").foregroundStyle(.secondary).font(.footnote)
+                    .accessibilityLabel(b.viaViperProxy ? "Viper Proxy on" : "Direct")
                 TextField("Enter a site name, e.g. name.ton", text: $field)
                     .focused($editing)
                     .keyboardType(.URL)

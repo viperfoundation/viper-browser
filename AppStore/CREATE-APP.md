@@ -2,7 +2,7 @@
 
 The ASC API key cannot create apps (`POST /v1/apps` -> 403 "apps does not allow CREATE"), so this one step is manual.
 
-Bundle id `com.viper.browser` is already registered (team QG7K2G7RJM, id 63TSLB5237, no capabilities beyond Apple's default).
+Bundle id `com.viper.browser` is already registered (no capabilities beyond Apple's default).
 
 App Store Connect -> Apps -> + -> New App:
 
@@ -18,7 +18,7 @@ App Store Connect -> Apps -> + -> New App:
 After it exists, tell Claude: the build upload, internal TestFlight, metadata (EN + RU), screenshots, category, age rating, App Privacy and review notes can then be done with the API key.
 Still needs the owner after that: approve publishing the privacy policy page (AppStore/privacy-policy.md -> https://viperfoundation.io/browser/privacy, public repo), and the final Submit for Review.
 
-Ready for upload (2026-12-11): signed Release archive 1.0 (1), com.viper.browser, team QG7K2G7RJM at
+Ready for upload (2026-12-11): signed Release archive 1.0 (1), com.viper.browser at
 /tmp/ViperBrowser-1-signed.xcarchive (scratchpad: may be cleared; re-archive with CHECKLIST.md if gone).
 Once the record exists: the `xcodebuild -exportArchive` command from CHECKLIST.md with that -archivePath (no ASC key flags).
 

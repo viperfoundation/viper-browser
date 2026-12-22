@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("javaScript") private var javaScript = true
+    @AppStorage("viperProxy") private var viperProxy = false
     private let version = "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? ""))"
 
     var body: some View {
@@ -19,12 +21,20 @@ struct AboutView: View {
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 8)
                 }
+                Section {
+                    Toggle("Viper Proxy", isOn: $viperProxy)
+                } header: {
+                    Text("Network")
+                } footer: {
+                    Text("Experimental. Sends TON traffic through two relays. Takes effect the next time you open the app.")
+                }
                 Section("TON Sites") {
                     Text("Viper Browser opens TON Sites: websites with names like vipermessenger.ton that live on The Open Network instead of a single web host. The app finds each site through TON DNS and loads it over TON's encrypted peer-to-peer transport, right on your iPhone.")
                     Text("Ordinary web addresses are never loaded here; they open in Safari after you confirm.")
                 }
                 Section("Privacy") {
-                    Text("Viper Browser has no accounts, no analytics and no ads. Cookies and site data last only until the app closes. Your tabs, bookmarks and history stay on this iPhone, and you can clear history at any time.")
+                    Text("Viper Browser has no accounts, no analytics and no ads. Each tab keeps its own cookies and site data, and they last only until the app closes. Your tabs, bookmarks and history stay on this iPhone, encrypted while it is locked, and you can clear history at any time.")
+                    Toggle("JavaScript", isOn: $javaScript)
                     Link("Privacy Policy", destination: URL(string: "https://viperfoundation.io/browser/privacy/")!)
                 }
                 Section {

@@ -2,7 +2,7 @@
 
 Proposed bundle id: `com.viper.browser` (follows Viper Messenger's `com.viper.mobile`; Release config).
 Debug keeps `com.viper.experiments.viperbrowser`, so the TEST build and the store build can sit side by side.
-Team QG7K2G7RJM. Version 1.0, build 1. iOS 17.0+ (WKWebsiteDataStore.proxyConfigurations and @Observable need 17). iPhone only.
+Version 1.0, build 1. iOS 17.0+ (WKWebsiteDataStore.proxyConfigurations and @Observable need 17). iPhone only.
 
 ## Done locally
 
@@ -41,31 +41,9 @@ Team QG7K2G7RJM. Version 1.0, build 1. iOS 17.0+ (WKWebsiteDataStore.proxyConfig
 9. Territories: owner's call (see review-risks.md).
 10. Upload and submit (commands below).
 
-## Upload commands (run only after approval)
+## Signing
 
-```bash
-pgrep -fl 'xcodebuild|mlx_lm'   # nothing heavy alongside
-cd ~/Desktop/viper/viper-apple/Experiments/ViperBrowser
-
-nice -n 10 xcodebuild archive \
-  -project ViperBrowser.xcodeproj -scheme ViperBrowser \
-  -configuration Release -destination 'generic/platform=iOS' \
-  -archivePath /tmp/ViperBrowser-1.xcarchive \
-  -allowProvisioningUpdates \
-  -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_33N274DB3K.p8 \
-  -authenticationKeyID 33N274DB3K \
-  -authenticationKeyIssuerID 0697738c-3705-4a4c-a1d5-97daa7afc055
-
-# Export + upload: NO ASC key flags here (they force cloud signing and fail); Xcode's Apple ID signs.
-xcodebuild -exportArchive \
-  -archivePath /tmp/ViperBrowser-1.xcarchive \
-  -exportOptionsPlist AppStore/ExportOptions.plist \
-  -exportPath /tmp/ViperBrowser-1-export \
-  -allowProvisioningUpdates
-```
-
-Then check `errors`/`warnings` in the export's `xcdistributionlogs/ContentDelivery.log`, wait for VALID, attach build 1 to version 1.0 and submit. The fastlane lanes in ~/.appstoreconnect are wired to Viper Messenger's app id; do not use them for this app without changing the app identifier.
-Next builds: bump CURRENT_PROJECT_VERSION in both target configs of project.pbxproj.
+Choose your own team and bundle identifier in Xcode. Keep credentials outside the checkout.
 
 ## Licences regeneration
 

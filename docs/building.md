@@ -41,40 +41,27 @@ Debug and Release differ:
 | Extras | orange **TEST** badge, "Debug build" in About, `-vbScreen` screenshot hook | none |
 
 To sign for a device or for the App Store with your own account, change
-`DEVELOPMENT_TEAM` and the bundle ids in the project (and `teamID` in
+`DEVELOPMENT_TEAM` and the bundle ids in the project (and add `teamID` in
 `AppStore/ExportOptions.plist`).
 
 ## Tests
 
-Swift (URL rules), on a simulator:
+Swift (URL rules, privacy, tab isolation and proxy settings), on a simulator:
 
 ```sh
-xcodebuild test -project ViperBrowser.xcodeproj -scheme ViperBrowser \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max'
+nice -n 19 xcodebuild test -project ViperBrowser.xcodeproj -scheme ViperBrowser \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max' CODE_SIGNING_ALLOWED=NO
 ```
 
 Go:
 
 ```sh
+(cd proxy && go test ./...)
 cd tonproxy
 go test ./...                 # offline tests
 VB_LIVE=1 go test -run TestLive -v .   # starts the real proxy and loads a live TON Site
 ```
 
-## App Store screenshots
-
-Debug builds accept a launch argument that drives the UI, for example:
-
-```
--vbScreen "open:vipermessenger.ton;wait:30;tabs"
-```
-
-Steps are separated by `;`: `open:<names>` (comma-separated), `wait:<seconds>`, `tabs`,
-`about`, `library`, `type:<text>`. While it runs, the TEST badge is hidden. The published set
-is in `AppStore/screenshots/` (6.9" 1320×2868 and 6.5" 1284×2778, dark mode).
-
-## Release
-
-`AppStore/CHECKLIST.md` lists the release steps and the store metadata files
-(`metadata-en.md`, `metadata-ru.md`, `review-notes.md`, `privacy-policy.md`). When you add or
-upgrade a Go module, regenerate `App/Licenses.txt` so the in-app licence list stays complete.
+The browser downloads [Viper Proxy at `6f1b8a0db92e`](https://github.com/viperfoundation/viper-proxy/tree/6f1b8a0db92e042c144ac614ec2e5e99817d44fd) through Go modules.
+The `proxy/` directory contains the same relay sources for local testing.
+See [Viper Proxy](PROXY.md) for simulator setup.

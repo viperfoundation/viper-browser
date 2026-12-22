@@ -9,5 +9,5 @@ for sdk in iphoneos iphonesimulator; do
   mkdir -p ../lib/$sdk
   GOOS=ios GOARCH=arm64 CGO_ENABLED=1 CC="$(xcrun --sdk $sdk --find clang)" \
   CGO_CFLAGS="-isysroot $root -arch arm64 $min" CGO_LDFLAGS="-isysroot $root -arch arm64 $min" \
-  nice -n 10 go build -buildmode=c-archive -trimpath -ldflags="-w -s" -o ../lib/$sdk/libvbproxy.a .
+  nice -n 19 go build -buildmode=c-archive -trimpath -ldflags="-w -s" -o ../lib/$sdk/libvbproxy.a .
 done

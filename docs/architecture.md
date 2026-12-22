@@ -12,7 +12,7 @@ connects them through an HTTP proxy on `127.0.0.1`.
    (`App/TonURL.swift`).
 2. `Tab.load` calls `WKWebView.load` (`App/Browser.swift`). If the TON proxy is not ready yet,
    the URL is kept as `pending` and loaded once `VBStatus()` says `ready`.
-3. Every tab's web view shares one non-persistent `WKWebsiteDataStore` whose
+3. Each ordinary tab creates its own non-persistent `WKWebsiteDataStore` whose
    `proxyConfigurations` point at `127.0.0.1:18780`. WebKit opens an HTTP `CONNECT
    vipermessenger.ton:80` tunnel there.
 4. The **CONNECT front** in `tonproxy/main.go` accepts the tunnel only for `.ton`, `.adnl` and
@@ -52,28 +52,29 @@ Rules the Swift side enforces:
   open as TON URLs.
 - Popups (`target=_blank`, `window.open`) become new tabs that share the opener's
   configuration.
-- State lives in `UserDefaults`: tab URLs, the selected tab, bookmarks, and up to 500 history
+- State migrates from `UserDefaults` to a file with complete data protection: tab URLs, the selected tab, bookmarks, and up to 500 history
   entries. Cookies and site storage are not kept (non-persistent data store).
 
 ## Go side (`tonproxy/`)
 
 | File | Role |
 |---|---|
-| `main.go` | `package main` built as a C archive (`-buildmode=c-archive`). It exports `VBStart(port)`, which starts the front on `port` and the TON Site proxy on `port+1` once, and `VBStatus()`, which returns `starting: …`, `ready` or `error: …`; the caller frees the string. It also holds the CONNECT front, the tunnel loop and the error pages. |
-| `tonsite/proxy.go` | `RunProxy`: loads the network config (downloaded, with `fallback.go` as a built-in copy), connects to liteservers, sets up DNS, DHT, ADNL gateway and storage, and serves the HTTP proxy. With `blockHttp = true` it refuses non-TON hosts. |
+| `main.go` | `package main` built as a C archive (`-buildmode=c-archive`). It exports `VBStartTunnel(port, config)` for relay mode and `VBStart(port)`, which starts the front on `port` and the TON Site proxy on `port+1` once, and `VBStatus()`, which returns `starting: …`, `ready` or `error: …`; the caller frees the string. It also holds the CONNECT front, the tunnel loop and the error pages. |
+| `tonsite/proxy.go` | `RunProxy`: takes the built-in network config (`fallback.go`; it downloads `global.config.json` only if none of the built-in liteservers answers), connects to liteservers, sets up DNS, DHT, ADNL gateway and storage, and serves the HTTP proxy. With `blockHttp = true` it refuses non-TON hosts. |
 | `tonsite/transport/` | TON Site transport: RLDP sessions per site, HTTP-over-RLDP request and response streaming, storage-backed sites, content types. |
-| `tonsite/fallback.go` | Built-in copy of the public TON network config, used when downloading `global.config.json` fails. The keys in it are public node keys. |
-| `main_test.go` | `TestClassify` for error pages; `TestLive` (only with `VB_LIVE=1`) starts the real proxy, checks that non-TON CONNECTs get `403` and loads a live TON Site. |
+| `tonsite/fallback.go` | Built-in copy of the public TON network config (liteservers and DHT seed nodes), used at every start. Refresh it each release. The keys in it are public node keys. |
+| `main_test.go` | `TestClassify` for error pages; `TestFrontTONOnly` for the TON-only rule of the CONNECT front (offline); `TestLive` (only with `VB_LIVE=1`) starts the real proxy, checks that non-TON CONNECTs get `403` and loads a live TON Site. |
 
 `tonproxy/tonsite` is a local copy of the `proxy` package of
 [tonutils-proxy](https://github.com/xssnick/tonutils-proxy) v1.8.3 (MIT, `tonsite/LICENSE`).
 The upstream package depends on `adnl-tunnel`, which is GPL-3.0 and cannot ship in an App Store
-binary; the copy removes that dependency and nothing else of substance.
+binary. This fork removes it and adds the optional [Viper Proxy](PROXY.md) transport.
 
 ## Network and privacy
 
-- One HTTPS download: the public TON network config (`global.config.json`). Everything else
-  goes over TON's own encrypted transport (ADNL, UDP) to liteservers, DHT nodes and site
+- In direct mode, the network config is built in. Only if none of its liteservers
+  answers (an outdated build) does the app fetch `global.config.json` from GitHub. Everything
+  else goes over TON's own encrypted transport (ADNL, UDP) to liteservers, DHT nodes and site
   servers.
 - The app has no analytics, no account and no server of its own. See
   `AppStore/privacy-policy.md`.

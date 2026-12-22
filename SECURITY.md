@@ -18,6 +18,8 @@ Of particular interest:
 - ways for a TON Site to load or reach clearnet content inside the app, or to escape the
   proxy's TON-only rule;
 - ways for a page to read another site's data, the user's history or bookmarks;
+- ways to make the app show a page from a server other than the one a `.ton` name points to in
+  TON DNS;
 - crashes or memory-safety problems in the Go library triggered by network input.
 
 Problems in the TON network itself, or in a particular TON Site, are out of scope; report

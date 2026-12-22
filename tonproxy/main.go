@@ -8,6 +8,7 @@ import "C"
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/viperfoundation/viper-proxy/client"
 	proxy "viperbrowser/tonproxy/tonsite"
 )
 
@@ -36,10 +38,16 @@ func setStatus(s string) { mu.Lock(); status = s; mu.Unlock() }
 func VBStatus() *C.char { return C.CString(getStatus()) }
 
 //export VBStart
-func VBStart(port C.ushort) { start(int(port)) }
+func VBStart(port C.ushort) { start(int(port), "") }
+
+// VBStartTunnel is VBStart with Viper Proxy on: tunnel is a client.Config as JSON (ingress, egress and their keys).
+//
+//export VBStartTunnel
+func VBStartTunnel(port C.ushort, tunnel *C.char) { start(int(port), C.GoString(tunnel)) }
 
 // start runs a CONNECT front on p for WebKit and the TON proxy behind it on p+1.
-func start(p int) {
+// A non-empty tunnel JSON routes all TON traffic through Viper Proxy; a bad config is an error, never a silent direct fallback.
+func start(p int, tunnel string) {
 	once.Do(func() {
 		zerolog.SetGlobalLevel(zerolog.WarnLevel)
 		go runFront(p, p+1)
@@ -57,8 +65,16 @@ func start(p int) {
 				}
 			}()
 			setStatus("starting")
+			var tun *client.Config
+			if tunnel != "" {
+				tun = &client.Config{}
+				if err := json.Unmarshal([]byte(tunnel), tun); err != nil || tun.Egress == "" {
+					setStatus("error: Viper Proxy config is not valid")
+					return
+				}
+			}
 			// blockHttp=true: the proxy only ever reaches .ton/.adnl/.bag, never clearnet.
-			err := proxy.RunProxy(context.Background(), fmt.Sprintf("127.0.0.1:%d", p+1), nil, ch, "ViperBrowser", true, "")
+			err := proxy.RunProxy(context.Background(), fmt.Sprintf("127.0.0.1:%d", p+1), nil, ch, "ViperBrowser", true, "", tun)
 			if err != nil {
 				setStatus("error: " + err.Error())
 			}
@@ -106,7 +122,7 @@ func runFront(port, backend int) {
 func serveTunnel(conn net.Conn, br *bufio.Reader, host string, tr *http.Transport) {
 	for {
 		req, err := http.ReadRequest(br)
-		if err != nil {
+		if err != nil || req.Method == http.MethodConnect { // a tunnel inside the tunnel is never a request to the site
 			return
 		}
 		req.URL.Scheme, req.URL.Host, req.RequestURI = "http", host, ""

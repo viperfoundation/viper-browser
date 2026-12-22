@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/rs/zerolog/log"
+	vpclient "github.com/viperfoundation/viper-proxy/client"
 	"github.com/xssnick/tonutils-go/address"
 	"github.com/xssnick/tonutils-go/adnl"
 	"github.com/xssnick/tonutils-go/adnl/dht"
@@ -17,7 +18,6 @@ import (
 	"github.com/xssnick/tonutils-go/ton/dns"
 	"github.com/xssnick/tonutils-storage/storage"
 	"io"
-	"net"
 	"net/http"
 	"runtime"
 	"strings"
@@ -50,16 +50,6 @@ func delHopHeaders(header http.Header) {
 	for _, h := range hopHeaders {
 		header.Del(h)
 	}
-}
-
-func appendHostToXForwardHeader(header http.Header, host string) {
-	// If we aren't the first proxy retain prior
-	// X-Forwarded-For information as a comma+space
-	// separated list and fold multiple headers into one.
-	if prior, ok := header["X-Forwarded-For"]; ok {
-		host = strings.Join(prior, ", ") + ", " + host
-	}
-	header.Set("X-Forwarded-For", host)
 }
 
 type proxy struct {
@@ -96,10 +86,7 @@ func (p *proxy) ServeHTTP(wr http.ResponseWriter, req *http.Request) {
 
 	delHopHeaders(req.Header)
 
-	if clientIP, _, err := net.SplitHostPort(req.RemoteAddr); err == nil {
-		appendHostToXForwardHeader(req.Header, clientIP)
-	}
-	req.Header.Set("X-Tonutils-Proxy", p.version)
+	// No X-Forwarded-For / X-Tonutils-Proxy: the request must look like stock Safari, not "Viper Browser behind a local proxy".
 
 	var c = http.DefaultClient
 	if strings.HasSuffix(req.Host, ".ton") || strings.HasSuffix(req.Host, ".adnl") ||
@@ -144,7 +131,9 @@ type State struct {
 	Stopped bool
 }
 
-func RunProxy(closerCtx context.Context, addr string, adnlKey ed25519.PrivateKey, res chan<- State, versionAndDevice string, blockHttp bool, netConfigPath string) error {
+// RunProxy starts the proxy. With tunnel != nil every ADNL datagram (DHT, sites, bags) goes through Viper Proxy
+// and TON DNS is resolved by the egress, so the app opens no socket to the internet except to the ingress.
+func RunProxy(closerCtx context.Context, addr string, adnlKey ed25519.PrivateKey, res chan<- State, versionAndDevice string, blockHttp bool, netConfigPath string, tunnel *vpclient.Config) error {
 	if res != nil {
 		res <- State{
 			Type:  "loading",
@@ -160,22 +149,37 @@ func RunProxy(closerCtx context.Context, addr string, adnlKey ed25519.PrivateKey
 		if err != nil {
 			return fmt.Errorf("failed to parse ton config: %w", err)
 		}
-	} else {
-		log.Info().Msg("Fetching TON network config...")
-		lsCfg, err = liteclient.GetConfigFromUrl(context.Background(), "https://ton-blockchain.github.io/global.config.json")
-		if err != nil {
-			log.Error().Err(err).Msg("Failed to download ton config; taking it from static cache")
-			lsCfg = &liteclient.GlobalConfig{}
-			if err = json.NewDecoder(bytes.NewBufferString(fallbackNetworkConfig)).Decode(lsCfg); err != nil {
-				return fmt.Errorf("failed to parse fallback ton config: %w", err)
-			}
-		}
+	} else if lsCfg, err = builtinConfig(); err != nil { // built in, not downloaded at every start: that showed GitHub (and anyone reading the SNI) the user's IP
+		return err
 	}
 
-	return RunProxyWithConfig(closerCtx, addr, adnlKey, res, blockHttp, versionAndDevice, lsCfg)
+	err = RunProxyWithConfig(closerCtx, addr, adnlKey, res, blockHttp, versionAndDevice, lsCfg, tunnel)
+	if tunnel == nil && netConfigPath == "" && errors.Is(err, errNoLiteserver) {
+		// Only an old build whose built-in lite servers are all gone asks GitHub for the current list.
+		log.Warn().Err(err).Msg("Built-in lite servers do not answer; downloading the TON network config")
+		if fresh, ferr := liteclient.GetConfigFromUrl(closerCtx, globalConfigURL); ferr == nil {
+			return RunProxyWithConfig(closerCtx, addr, adnlKey, res, blockHttp, versionAndDevice, fresh, nil)
+		}
+	}
+	return err
 }
 
-func RunProxyWithConfig(closerCtx context.Context, addr string, adnlKey ed25519.PrivateKey, res chan<- State, blockHttp bool, versionAndDevice string, lsCfg *liteclient.GlobalConfig) error {
+var globalConfigURL = "https://ton-blockchain.github.io/global.config.json" // var: tests count requests to it
+
+var errNoLiteserver = errors.New("no TON lite server answered")
+
+func builtinConfig() (*liteclient.GlobalConfig, error) {
+	cfg := &liteclient.GlobalConfig{}
+	if err := json.NewDecoder(bytes.NewBufferString(fallbackNetworkConfig)).Decode(cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse built-in ton config: %w", err)
+	}
+	return cfg, nil
+}
+
+// Tunnel is the Viper Proxy connection of the running proxy (nil when direct); exposed for measurements.
+var Tunnel *vpclient.Conn
+
+func RunProxyWithConfig(closerCtx context.Context, addr string, adnlKey ed25519.PrivateKey, res chan<- State, blockHttp bool, versionAndDevice string, lsCfg *liteclient.GlobalConfig, tunnel *vpclient.Config) error {
 	report := func(s State) {
 		if res != nil {
 			res <- s
@@ -198,24 +202,33 @@ func RunProxyWithConfig(closerCtx context.Context, addr string, adnlKey ed25519.
 		State: "Initializing DNS...",
 	})
 
-	log.Info().Msg("Initializing DNS resolver...")
-	connPool, dnsClient, err := initDNSResolver(lsCfg)
-	if err != nil {
-		return fmt.Errorf("failed to init TON DNS resolver: %w", err)
-	}
-	defer connPool.Stop()
-
+	var resolver transport.Resolver
 	var gate *adnl.Gateway
 	var netMgr adnl.NetManager
-	{
+	if tunnel != nil {
+		conn, err := vpclient.Dial(*tunnel)
+		if err != nil {
+			return fmt.Errorf("viper proxy: %w", err)
+		}
+		Tunnel, resolver = conn, conn
+		netMgr = adnl.NewMultiNetReader(conn)
+	} else {
+		log.Info().Msg("Initializing DNS resolver...")
+		connPool, dnsClient, err := initDNSResolver(lsCfg)
+		if err != nil {
+			return fmt.Errorf("failed to init TON DNS resolver: %w", err)
+		}
+		defer connPool.Stop()
+		resolver = dnsClient
+
 		dl, err := adnl.DefaultListener(":")
 		if err != nil {
 			log.Error().Err(err).Msg("Failed to create default listener")
 			return err
 		}
 		netMgr = adnl.NewMultiNetReader(dl)
-		gate = adnl.NewGatewayWithNetManager(adnlKey, netMgr)
 	}
+	gate = adnl.NewGatewayWithNetManager(adnlKey, netMgr)
 	defer gate.Close()
 	defer netMgr.Close()
 
@@ -288,7 +301,7 @@ func RunProxyWithConfig(closerCtx context.Context, addr string, adnlKey ed25519.
 		State: "Starting HTTP server...",
 	})
 
-	t := transport.NewTransport(gateProxy, dhtClient, dnsClient, conn, store)
+	t := transport.NewTransport(gateProxy, dhtClient, resolver, conn, store)
 	client = &http.Client{
 		Transport: t,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -354,7 +367,7 @@ func initDNSResolver(cfg *liteclient.GlobalConfig) (*liteclient.ConnectionPool, 
 	// connect to testnet lite server
 	err := pool.AddConnectionsFromConfig(context.Background(), cfg)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("%w: %w", errNoLiteserver, err)
 	}
 
 	// initialize ton api lite connection wrapper

@@ -13,7 +13,7 @@
 | 1.1 / territory content | LOW | Favourites, screenshots and reviewer steps use only vipermessenger.ton (our own site) and utils.ton. Territories are the owner's call. |
 | 3.1.5 crypto | OK | No wallet, no payments, no mining. Keep "blockchain/crypto" wording out of the marketing; the copy talks about sites, not tokens. |
 | piracy.ton | Do not feature | It is live but must never appear in favourites, screenshots or notes. fragment.ton is a third-party trademark; not featured. |
-| ATS | OK | NSAllowsArbitraryLoadsInWebContent only (TON Sites are http:// inside ADNL encryption). The Go library's single HTTPS fetch (network config from GitHub) does not go through ATS. |
+| ATS | OK | NSAllowsArbitraryLoadsInWebContent only (TON Sites are http:// inside ADNL encryption). The Go library's only HTTPS fetch (network config from GitHub, now only when the built-in liteservers no longer answer) does not go through ATS. |
 | Export compliance | OK, owner to confirm | ITSAppUsesNonExemptEncryption = NO, same as Viper Messenger: encryption only for networking with standard published algorithms, not offered as a feature. |
 | 2.3.7 metadata | OK | No prices, no other platforms' names, no emoji in ASC text. Screenshots show only our own site (vipermessenger.ton) and app UI. |
 | iPad | LOW | iPhone-only target; on iPad it runs in compatibility mode. Reviewers sometimes test on iPad; the layout is plain SwiftUI and works there. |
